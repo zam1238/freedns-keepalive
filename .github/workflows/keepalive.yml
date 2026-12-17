@@ -144,10 +144,11 @@ jobs:
               if "|" not in line: continue
               user,pw=line.split("|",1)
               subprocess.run(["rm","-f","/tmp/c.txt"])
-              cmd=["curl","-s","-L","-c","/tmp/c.txt","-b","/tmp/c.txt","-A","Mozilla/5.0 (Windows NT 10.0; Win64; x64)","--data-urlencode",f"username={user}","--data-urlencode",f"password={pw}","-d","remember=1&submit=Login","https://freedns.afraid.org/zc.php?step=2"]+proxy
+              cmd=["curl","-s","-L","-c","/tmp/c.txt","-b","/tmp/c.txt","-A","Mozilla/5.0 (Windows NT 10.0; Win64; x64)","--data-urlencode",f"username={user}","--data-urlencode",f"password={pw}","-d","action=auth&remember=1","https://freedns.afraid.org/zc.php?step=2"]+proxy
               subprocess.run(cmd,capture_output=True,text=True)
               cmd2=["curl","-s","-b","/tmp/c.txt","-A","Mozilla/5.0","https://freedns.afraid.org/subdomain/"]+proxy
               page=subprocess.run(cmd2,capture_output=True,text=True).stdout
+              print(page[:500])
               if "logout" in page.lower():
                   print(f"{user} 登录成功"); lines.append(f"✅ {user}"); ok+=1
               else:
