@@ -1,7 +1,7 @@
 name: FreeDNS 每月保活
 on:
   schedule:
-    - cron: '23 2 5 * *' # 每月5号 10:23 北京时间 ←← ★★★ 改这里
+    - cron: '23 2 5 * *' # 每月5号 10:23 北京时间 ←← ★★★ 改这里，分钟23/小时2/日期5
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,12 +10,9 @@ jobs:
   keepalive:
     runs-on: ubuntu-latest
     env:
-      # Secrets 里建 FREEDNS_ACCOUNTS，格式：账号|密码，一行一个账号，可多账号 ←← ★★★
-      # 例：
-      # zhangsan|mima123
-      # lisi|mima456
+      # Secrets 建 FREEDNS_ACCOUNTS：一行一个账号|密码，可多账号 ←← ★★★
       FREEDNS_ACCOUNTS: ${{ secrets.FREEDNS_ACCOUNTS }}
-      # Secrets 里建 FREEDNS_PROXY，代理链接，socks5://用户:密码@地址:端口，留空直连 ←← ★★★
+      # Secrets 建 FREEDNS_PROXY：和青蛙一样格式，socks5/socks/vless/hy2 链接，留空直连 ←← ★★★
       FREEDNS_PROXY: ${{ secrets.FREEDNS_PROXY }}
       TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
       TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
@@ -23,41 +20,146 @@ jobs:
       - uses: actions/checkout@v4
       - name: 登录保活
         run: |
-          python3 - <<'PY'
-          import os, subprocess, sys
+          set +e
+          gen_config() {
+            PROXY_LINK="$1" python3 - <<'PYEOF'
+          import json, os, sys
+          from urllib.parse import urlparse, parse_qs, unquote
+
+          url = os.environ.get("PROXY_LINK", "").strip()
+          u = urlparse(url)
+          scheme = u.scheme.lower()
+          host = u.hostname
+          port = u.port
+          q = {k: v[0] for k, v in parse_qs(u.query).items()}
+
+          def truthy(v):
+              return str(v).lower() in ("1", "true", "yes")
+
+          if scheme in ("socks5", "socks"):
+              out = {"type": "socks", "tag": "out", "server": host, "server_port": port, "version": "5"}
+              user, pw = unquote(u.username or ""), unquote(u.password or "")
+              if user and not pw:
+                  # socks://编码串@地址 这种格式：编码串是 base64 的「用户名:密码」，解开再用
+                  import base64
+                  try:
+                      dec = base64.b64decode(user + "=" * (-len(user) % 4)).decode()
+                      if ":" in dec:
+                          user, pw = dec.split(":", 1)
+                  except Exception:
+                      pass
+              if user:
+                  out["username"] = user
+              if pw:
+                  out["password"] = pw
+          elif scheme in ("hy2", "hysteria2"):
+              out = {"type": "hysteria2", "tag": "out", "server": host, "server_port": port,
+                     "password": unquote(u.password or u.username or "")}
+              if q.get("obfs"):
+                  out["obfs"] = {"type": q["obfs"], "password": q.get("obfs-password", "")}
+              out["tls"] = {"enabled": True,
+                            "server_name": q.get("sni", host),
+                            "insecure": truthy(q.get("insecure", "1"))}
+          elif scheme == "vless":
+              out = {"type": "vless", "tag": "out", "server": host, "server_port": port,
+                     "uuid": unquote(u.username or "")}
+              if q.get("flow"):
+                  out["flow"] = q["flow"]
+              security = q.get("security", "none").lower()
+              if security in ("tls", "reality"):
+                  tls = {"enabled": True,
+                         "server_name": q.get("sni", host),
+                         "insecure": truthy(q.get("insecure", "0")),
+                         "utls": {"enabled": True, "fingerprint": q.get("fp", "chrome")}}
+                  if security == "reality":
+                      tls["reality"] = {"enabled": True,
+                                        "public_key": q.get("pbk", ""),
+                                        "short_id": q.get("sid", "")}
+                  out["tls"] = tls
+              ttype = q.get("type", "tcp").lower()
+              if ttype == "ws":
+                  tr = {"type": "ws", "path": q.get("path", "/")}
+                  if q.get("host"):
+                      tr["headers"] = {"Host": q["host"]}
+                  out["transport"] = tr
+              elif ttype == "grpc":
+                  out["transport"] = {"type": "grpc",
+                                      "service_name": q.get("serviceName", q.get("path", ""))}
+          else:
+              print(f"不支持的代理协议: {scheme}", file=sys.stderr)
+              sys.exit(1)
+
+          config = {
+              "log": {"level": "warn"},
+              "inbounds": [{"type": "socks", "tag": "in", "listen": "127.0.0.1", "listen_port": 1080}],
+              "outbounds": [out],
+              "route": {"final": "out"},
+          }
+          with open("config.json", "w") as f:
+              json.dump(config, f, indent=2)
+          print(f"代理协议: {scheme}")
+          PYEOF
+          }
+          send_tg() {
+            if [ -n "$TG_BOT_TOKEN" ] && [ -n "$TG_CHAT_ID" ]; then
+              curl -s -X POST "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage" \
+                -d chat_id="$TG_CHAT_ID" \
+                --data-urlencode text="$1" > /dev/null
+              echo "Telegram 通知已发送"
+            fi
+          }
+
+          # FROG_SSH 一行：主机|端口|用户名|密码（也可以最前面加一段备注）
+          LINE=$(echo "$FROG_SSH" | head -1)
+          if [ "$(awk -F'|' '{print NF}' <<< "$LINE")" -ge 5 ]; then
+            IFS='|' read -r NAME M_HOST M_PORT M_USER M_PASS <<< "$LINE"
+          else
+            NAME="FROG"
+            IFS='|' read -r M_HOST M_PORT M_USER M_PASS <<< "$LINE"
+          fi
+
+          PROXY_URL=$(echo "$FREEDNS_PROXY" | tr -d '[:space:]')
+          CURL_PROXY=()
+          if [ -n "$PROXY_URL" ]; then
+            SB_VER="v1.14.9"
+            curl -sfL --retry 3 "https://github.com/SagerNet/sing-box/releases/download/${SB_VER}/sing-box-${SB_VER#v}-linux-amd64.tar.gz" -o sing-box.tar.gz || { echo "sing-box 下载失败"; exit 1; }
+            tar -xzf sing-box.tar.gz && mv sing-box-*/sing-box ./sing-box && chmod +x ./sing-box
+            gen_config "$PROXY_URL" || { echo "代理链接解析失败"; exit 1; }
+            ./sing-box check -c config.json || { echo "sing-box 配置检查失败"; exit 1; }
+            ./sing-box run -c config.json > sing-box.log 2>&1 &
+            for i in $(seq 1 20); do nc -z 127.0.0.1 1080 && break; sleep 0.5; done
+            CURL_PROXY=(-x socks5h://127.0.0.1:1080)
+            echo "代理已启动"
+          fi
+          export CURL_PROXY_STR="${CURL_PROXY[*]}"
+
+          python3 - <<'PYEOF'
+          import os, subprocess, sys, urllib.request, urllib.parse
           accounts=[l.strip() for l in os.environ.get("FREEDNS_ACCOUNTS","").splitlines() if l.strip()]
           if not accounts:
               print("没填 FREEDNS_ACCOUNTS，跳过"); sys.exit(0)
-          proxy=os.environ.get("FREEDNS_PROXY","").strip()
-          ok=fail=0
+          proxy=os.environ.get("CURL_PROXY_STR","").split()
+          ok=fail=0; lines=[]
           for line in accounts:
               if "|" not in line: continue
               user,pw=line.split("|",1)
-              cmd=["curl","-s","-L","-c","/tmp/c.txt","-b","/tmp/c.txt",
-                   "-A","Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
-                   "-d",f"username={user}&password={pw}&remember=1&submit=Login",
-                   "https://freedns.afraid.org/zc.php?step=2"]
-              if proxy: cmd[1:1]=["-x",proxy]
-              out=subprocess.run(cmd,capture_output=True,text=True).stdout
-              # 登录成功后访问子域名页确认
-              cmd2=["curl","-s","-b","/tmp/c.txt","-A","Mozilla/5.0","https://freedns.afraid.org/subdomain/"]
-              if proxy: cmd2[1:1]=["-x",proxy]
+              subprocess.run(["rm","-f","/tmp/c.txt"])
+              cmd=["curl","-s","-L","-c","/tmp/c.txt","-b","/tmp/c.txt","-A","Mozilla/5.0 (Windows NT 10.0; Win64; x64)","--data-urlencode",f"username={user}","--data-urlencode",f"password={pw}","-d","remember=1&submit=Login","https://freedns.afraid.org/zc.php?step=2"]+proxy
+              subprocess.run(cmd,capture_output=True,text=True)
+              cmd2=["curl","-s","-b","/tmp/c.txt","-A","Mozilla/5.0","https://freedns.afraid.org/subdomain/"]+proxy
               page=subprocess.run(cmd2,capture_output=True,text=True).stdout
-              if "logout" in page.lower() or "subdomain" in page.lower() and "login" not in page.lower()[:2000]:
-                  print(f"{user} 登录成功"); ok+=1
+              if "logout" in page.lower():
+                  print(f"{user} 登录成功"); lines.append(f"✅ {user}"); ok+=1
               else:
-                  print(f"{user} 登录失败"); fail+=1
-          print(f"成功 {ok} 失败 {fail}")
-          # TG 通知
-          import urllib.request, urllib.parse
+                  print(f"{user} 登录失败"); lines.append(f"❌ {user}"); fail+=1
           token=os.environ.get("TG_BOT_TOKEN",""); chat=os.environ.get("TG_CHAT_ID","")
           if token and chat:
-              msg=f"FreeDNS 保活 {'✅' if not fail else '❌'} 成功{ok} 失败{fail}"
+              msg="FreeDNS 保活\n" + "\n".join(lines)
               data=urllib.parse.urlencode({"chat_id":chat,"text":msg}).encode()
               try: urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage",data,timeout=15)
               except Exception as e: print("TG通知失败",e)
           if fail: sys.exit(1)
-          PY
+          PYEOF
       - name: 清理旧记录
         if: always()
         env:
