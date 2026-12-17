@@ -151,9 +151,9 @@ jobs:
               page=subprocess.run(cmd2,capture_output=True,text=True).stdout
               open("/tmp/page.html","w").write(page)
               if "logout" in page.lower():
-                  print(f"{user} 登录成功"); lines.append(f"✅ {user[:2]}***{user[-2:]}"); ok+=1
+                  print(f"{user} 登录成功"); lines.append(f"✅ {user}"); ok+=1
               else:
-                  print(f"{user} 登录失败"); lines.append(f"❌ {user[:2]}***{user[-2:]}"); fail+=1
+                  print(f"{user} 登录失败"); lines.append(f"❌ {user}"); fail+=1
           import re, html
           raw=open("/tmp/page.html").read() if os.path.exists("/tmp/page.html") else ""
           text=re.sub(r"<[^>]+>"," ",raw); text=html.unescape(text)
@@ -170,7 +170,7 @@ jobs:
                   if len(out)==2: region=f"[{out}] "
               except Exception: pass
               used=f"代理登录成功 {region}{scheme}" if proxy else "直连登录（代理失效或未填）"
-              msg="🌐 FreeDNS 保活\nhttps://freedns.afraid.org/\n" + "\n".join(lines) + ("\n🌍 " + ", ".join(d[:2]+"***"+d[d.find("."):] for d in doms) if doms else "") + f"\n🔀 {used}" + f"\n🕐 {now} 北京时间"
+              msg="🌐 FreeDNS 保活\nhttps://freedns.afraid.org/\n" + "\n".join(lines) + ("\n🌍 " + ", ".join(doms) if doms else "") + f"\n🔀 {used}" + f"\n🕐 {now} 北京时间"
               data=urllib.parse.urlencode({"chat_id":chat,"text":msg}).encode()
               sent=False
               # 域名列表截图（生成图片）
