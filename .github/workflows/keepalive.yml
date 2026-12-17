@@ -170,10 +170,9 @@ jobs:
                   if len(out)==2: region=f"[{out}] "
               except Exception: pass
               used=f"代理登录成功 {region}{scheme}" if proxy else "直连登录（代理失效或未填）"
-              msg="🌐 FreeDNS 保活\n" + "\n".join(lines) + ("\n🌍 " + ", ".join(doms) if doms else "") + f"\n🔀 {used}" + f"\n🕐 {now} 北京时间"
+              msg="🌐 FreeDNS 保活\nhttps://freedns.afraid.org/\n" + "\n".join(lines) + ("\n🌍 " + ", ".join(doms) if doms else "") + f"\n🔀 {used}" + f"\n🕐 {now} 北京时间"
               data=urllib.parse.urlencode({"chat_id":chat,"text":msg}).encode()
-              try: urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage",data,timeout=15)
-              except Exception as e: print("TG通知失败",e)
+              sent=False
               # 域名列表截图（生成图片）
               try:
                   import re, html
@@ -185,8 +184,11 @@ jobs:
                   d.text((20,20),"FreeDNS domains",fill="black")
                   for i,dom in enumerate(doms): d.text((20,70+i*40),dom,fill="black")
                   img.save("/tmp/domains.png")
-                  subprocess.run(["curl","-s","-F",f"chat_id={chat}","-F","photo=@/tmp/domains.png","-F","caption=域名列表",f"https://api.telegram.org/bot{token}/sendPhoto"],capture_output=True)
+                  r=subprocess.run(["curl","-s","-F",f"chat_id={chat}","-F","photo=@/tmp/domains.png","-F",f"caption={msg}",f"https://api.telegram.org/bot{token}/sendPhoto"],capture_output=True,text=True); sent="\"ok\":true" in r.stdout
               except Exception as e: print("截图失败",e)
+              if not sent:
+                  try: urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage",data,timeout=15)
+                  except Exception as e: print("TG通知失败",e)
           if fail: sys.exit(1)
           PYEOF
       - name: 清理旧记录
