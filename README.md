@@ -31,8 +31,8 @@ Actions 页启用，手动 Run workflow 试一次。TG 收到图片+文字即成
 ```
 🌐 FreeDNS 保活
 https://freedns.afraid.org/
-✅ zamzhang
-🌍 zamsub.us.to
+✅ za***ng
+🌍 za***.us.to
 🔀 代理登录成功 [JP] hysteria2
 🕐 2026-12-17 17:11 北京时间
 ```
