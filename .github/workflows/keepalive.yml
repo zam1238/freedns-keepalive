@@ -155,7 +155,7 @@ jobs:
                   print(f"{user} 登录失败"); lines.append(f"❌ {user}"); fail+=1
           token=os.environ.get("TG_BOT_TOKEN",""); chat=os.environ.get("TG_CHAT_ID","")
           if token and chat:
-              msg="FreeDNS 保活\n" + "\n".join(lines)
+              import datetime\n              now=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")\n              msg="🌐 FreeDNS 保活\n" + "\n".join(lines) + f"\n🕐 {now} 北京时间"
               data=urllib.parse.urlencode({"chat_id":chat,"text":msg}).encode()
               try: urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage",data,timeout=15)
               except Exception as e: print("TG通知失败",e)
