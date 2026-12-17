@@ -124,14 +124,14 @@ jobs:
             SB_VER="v1.14.9"
             curl -sfL --retry 3 "https://github.com/SagerNet/sing-box/releases/download/${SB_VER}/sing-box-${SB_VER#v}-linux-amd64.tar.gz" -o sing-box.tar.gz || { echo "sing-box 下载失败"; exit 1; }
             tar -xzf sing-box.tar.gz && mv sing-box-*/sing-box ./sing-box && chmod +x ./sing-box
-            gen_config "$PROXY_URL" || { echo "代理链接解析失败"; exit 1; }
-            ./sing-box check -c config.json || { echo "sing-box 配置检查失败"; exit 1; }
+            gen_config "$PROXY_URL" || echo "代理解析失败，改直连"
+            ./sing-box check -c config.json || echo "代理配置失败，改直连"
             ./sing-box run -c config.json > sing-box.log 2>&1 &
             for i in $(seq 1 20); do nc -z 127.0.0.1 1080 && break; sleep 0.5; done
-            CURL_PROXY=(-x socks5h://127.0.0.1:1080)
-            echo "代理已启动"
+            if nc -z 127.0.0.1 1080; then CURL_PROXY=(-x socks5h://127.0.0.1:1080); echo "代理已启动"; else echo "代理失效，改直连"; fi
           fi
           export CURL_PROXY_STR="${CURL_PROXY[*]}"
+          export PROXY_SCHEME=$(echo "$PROXY_URL" | cut -d: -f1)
 
           python3 - <<'PYEOF'
           import os, subprocess, sys, urllib.request, urllib.parse
@@ -155,7 +155,9 @@ jobs:
                   print(f"{user} 登录失败"); lines.append(f"❌ {user}"); fail+=1
           token=os.environ.get("TG_BOT_TOKEN",""); chat=os.environ.get("TG_CHAT_ID","")
           if token and chat:
-              import datetime\n              now=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")\n              msg="🌐 FreeDNS 保活\n" + "\n".join(lines) + f"\n🕐 {now} 北京时间"
+              import datetime\n              now=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")\n              scheme=os.environ.get("PROXY_SCHEME","") or "直连"
+              used="代理 "+scheme if proxy else "直连（代理失效或未填）"
+              msg="🌐 FreeDNS 保活\n" + "\n".join(lines) + f"\n🔀 {used}" + f"\n🕐 {now} 北京时间"
               data=urllib.parse.urlencode({"chat_id":chat,"text":msg}).encode()
               try: urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage",data,timeout=15)
               except Exception as e: print("TG通知失败",e)
