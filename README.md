@@ -13,7 +13,16 @@ Settings → Secrets and variables → Actions → New repository secret，建 4
   lisi|mima456
   wangwu|mima789
   ```
-- `FREEDNS_PROXY`：代理链接，和青蛙保活一样格式，支持 `socks5://`、`socks://`（含 base64 编码串）、`vless://`、`hy2://` / `hysteria2://`。留空直连；代理失效自动改直连，TG 里会写清。
+- `FREEDNS_PROXY`：代理链接，和青蛙保活一样格式，一条链接填进去就行，支持这几种：
+  ```
+  socks5://用户名:密码@节点地址:端口
+  socks://base64编码串@节点地址:端口
+  vless://uuid@节点地址:端口?encryption=none&security=tls&sni=域名&type=ws&path=/路径
+  vless://uuid@节点地址:端口?security=reality&pbk=公钥&sid=短id&sni=域名&flow=xtls-rprx-vision
+  hy2://密码@节点地址:端口?sni=域名&insecure=1
+  hysteria2://密码@节点地址:端口?sni=域名
+  ```
+  留空直连；代理失效自动改直连，TG 里会写清用的什么代理、哪个地区。
 - `TG_BOT_TOKEN`：TG 机器人 token
 - `TG_CHAT_ID`：TG 聊天 ID
 
