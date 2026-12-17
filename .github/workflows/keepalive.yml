@@ -1,0 +1,58 @@
+name: FreeDNS 每月保活
+on:
+  schedule:
+    - cron: '23 2 5 * *' # 每月5号 10:23 北京时间 ←← ★★★ 改这里
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    env:
+      # Secrets 里建 FREEDNS_ACCOUNTS，格式：账号|密码，一行一个账号，可多账号 ←← ★★★
+      # 例：
+      # zhangsan|mima123
+      # lisi|mima456
+      FREEDNS_ACCOUNTS: ${{ secrets.FREEDNS_ACCOUNTS }}
+      # Secrets 里建 FREEDNS_PROXY，代理链接，socks5://用户:密码@地址:端口，留空直连 ←← ★★★
+      FREEDNS_PROXY: ${{ secrets.FREEDNS_PROXY }}
+      TG_BOT_TOKEN: ${{ secrets.TG_BOT_TOKEN }}
+      TG_CHAT_ID: ${{ secrets.TG_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: 登录保活
+        run: |
+          python3 - <<'PY'
+          import os, subprocess, sys
+          accounts=[l.strip() for l in os.environ.get("FREEDNS_ACCOUNTS","").splitlines() if l.strip()]
+          if not accounts:
+              print("没填 FREEDNS_ACCOUNTS，跳过"); sys.exit(0)
+          proxy=os.environ.get("FREEDNS_PROXY","").strip()
+          ok=fail=0
+          for line in accounts:
+              if "|" not in line: continue
+              user,pw=line.split("|",1)
+              cmd=["curl","-s","-L","-c","/tmp/c.txt","-b","/tmp/c.txt",
+                   "-A","Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+                   "-d",f"username={user}&password={pw}&remember=1&submit=Login",
+                   "https://freedns.afraid.org/zc.php?step=2"]
+              if proxy: cmd[1:1]=["-x",proxy]
+              out=subprocess.run(cmd,capture_output=True,text=True).stdout
+              # 登录成功后访问子域名页确认
+              cmd2=["curl","-s","-b","/tmp/c.txt","-A","Mozilla/5.0","https://freedns.afraid.org/subdomain/"]
+              if proxy: cmd2[1:1]=["-x",proxy]
+              page=subprocess.run(cmd2,capture_output=True,text=True).stdout
+              if "logout" in page.lower() or "subdomain" in page.lower() and "login" not in page.lower()[:2000]:
+                  print(f"{user} 登录成功"); ok+=1
+              else:
+                  print(f"{user} 登录失败"); fail+=1
+          print(f"成功 {ok} 失败 {fail}")
+          if fail: sys.exit(1)
+          PY
+      - name: 清理旧记录
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/${{ github.repository }}/actions/runs?per_page=100" --jq '.workflow_runs[].id' | grep -v "^${{ github.run_id }}$" | xargs -r -I{} gh api -X DELETE "repos/${{ github.repository }}/actions/runs/{}" || true
