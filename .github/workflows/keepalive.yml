@@ -154,13 +154,23 @@ jobs:
                   print(f"{user} 登录成功"); lines.append(f"✅ {user}"); ok+=1
               else:
                   print(f"{user} 登录失败"); lines.append(f"❌ {user}"); fail+=1
+          import re, html
+          raw=open("/tmp/page.html").read() if os.path.exists("/tmp/page.html") else ""
+          text=re.sub(r"<[^>]+>"," ",raw); text=html.unescape(text)
+          doms=sorted(set(re.findall(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+\.[a-z]{2,}",text)))
+          doms=[d for d in doms if not d.endswith(("cloudflare.com","afraid.org"))]
           token=os.environ.get("TG_BOT_TOKEN",""); chat=os.environ.get("TG_CHAT_ID","")
           if token and chat:
               import datetime
               now=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).strftime("%Y-%m-%d %H:%M")
               scheme=os.environ.get("PROXY_SCHEME","") or "直连"
-              used="代理 "+scheme if proxy else "直连（代理失效或未填）"
-              msg="🌐 FreeDNS 保活\n" + "\n".join(lines) + f"\n🔀 {used}" + f"\n🕐 {now} 北京时间"
+              region=""
+              try:
+                  out=subprocess.run(["curl","-s","--max-time","10"]+proxy+["https://ipinfo.io/country"],capture_output=True,text=True).stdout.strip()
+                  if len(out)==2: region=f"[{out}] "
+              except Exception: pass
+              used=f"代理登录成功 {region}{scheme}" if proxy else "直连登录（代理失效或未填）"
+              msg="🌐 FreeDNS 保活\n" + "\n".join(lines) + ("\n🌍 " + ", ".join(doms) if doms else "") + f"\n🔀 {used}" + f"\n🕐 {now} 北京时间"
               data=urllib.parse.urlencode({"chat_id":chat,"text":msg}).encode()
               try: urllib.request.urlopen(f"https://api.telegram.org/bot{token}/sendMessage",data,timeout=15)
               except Exception as e: print("TG通知失败",e)
@@ -169,7 +179,7 @@ jobs:
                   import re, html
                   raw=open("/tmp/page.html").read() if __import__("os").path.exists("/tmp/page.html") else ""
                   text=re.sub(r"<[^>]+>"," ",raw); text=html.unescape(text)
-                  doms=sorted(set(re.findall(r"[a-z0-9-]+\.(?:us\.to|uk\.to|[a-z]{2,})\b",text)))
+                  doms=sorted(set(re.findall(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+\.[a-z]{2,}",text)))
                   from PIL import Image, ImageDraw
                   img=Image.new("RGB",(800,120+40*max(len(doms),1)),"white"); d=ImageDraw.Draw(img)
                   d.text((20,20),"FreeDNS domains",fill="black")
